@@ -39,7 +39,9 @@ def main() -> int:
 
     service = make_service(sa_info)
 
-    courses = gs.get_courses()
+    # Comma-separated course names/ids to skip (default: CS 186).
+    exclude = os.environ.get("GRADESCOPE_EXCLUDE_COURSES", "CS 186").split(",")
+    courses = gs.get_courses(exclude=exclude)
     if not courses:
         print("No courses found. (Selectors may need updating for your account.)")
         return 0

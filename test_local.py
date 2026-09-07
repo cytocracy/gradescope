@@ -54,7 +54,8 @@ def main() -> int:
         sys.exit(f"\n✗ {e}")
     print("✓ Logged in.\n")
 
-    courses = gs.get_courses(include_inactive=include_inactive)
+    exclude = os.environ.get("GRADESCOPE_EXCLUDE_COURSES", "CS 186").split(",")
+    courses = gs.get_courses(include_inactive=include_inactive, exclude=exclude)
     if not courses:
         print("No courses found — the page markup may have changed.")
         return 1

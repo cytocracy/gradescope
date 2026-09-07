@@ -29,4 +29,6 @@ jobs:
           GRADESCOPE_PASSWORD: ${{ secrets.GRADESCOPE_PASSWORD }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           CALENDAR_ID: ${{ secrets.CALENDAR_ID }}
+          # Comma-separated course names/ids to skip. Edit to taste.
+          GRADESCOPE_EXCLUDE_COURSES: "CS 186"
         run: python sync.py

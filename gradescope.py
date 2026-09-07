@@ -88,13 +88,26 @@ class GradescopeClient:
         raise GradescopeError("Could not find CSRF token on login page.")
 
     # -- scraping -----------------------------------------------------------
-    def get_courses(self, include_inactive: bool = False) -> list[dict]:
+    def get_courses(
+        self,
+        include_inactive: bool = False,
+        exclude: list[str] | None = None,
+    ) -> list[dict]:
         """Return [{'id': '12345', 'name': 'CS 61A'}] for enrolled courses.
 
         By default only *active* terms are returned. Gradescope buries older
         courses in a `.courseList--inactiveCourses` block; syncing those would
         dump dozens of finished assignments onto the calendar.
+
+        `exclude` is a list of case-insensitive substrings (or course ids);
+        any course whose name contains one, or whose id equals one, is dropped.
         """
+        exclude_tokens = [e.strip().lower() for e in (exclude or []) if e.strip()]
+
+        def is_excluded(cid: str, name: str) -> bool:
+            low = name.lower()
+            return any(tok == cid or tok in low for tok in exclude_tokens)
+
         resp = self.session.get(f"{BASE}/account")
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "html.parser")
@@ -121,6 +134,8 @@ class GradescopeClient:
             seen.add(cid)
             short = a.select_one(".courseBox--shortname")
             name = (short.get_text(strip=True) if short else a.get_text(" ", strip=True))
+            if is_excluded(cid, name):
+                continue
             courses.append({"id": cid, "name": name})
         return courses
 
