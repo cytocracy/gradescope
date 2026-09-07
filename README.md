@@ -15,6 +15,19 @@ Runs itself every 30 minutes on GitHub Actions — no browser tab required.
    create duplicates — they update the same event in place.
 3. `.github/workflows/sync.yml` runs `sync.py` on a cron schedule.
 
+## Quick start (guided)
+
+Run the wizard — it creates the virtualenv, collects your credentials,
+**verifies each one live** (logs into Gradescope, writes+deletes a test
+calendar event), saves a local `.env`, and optionally pushes the GitHub
+secrets:
+
+```bash
+bash setup.sh
+```
+
+Prefer to do it by hand? Follow the steps below.
+
 ## One-time setup
 
 You do these once; after that it's fully automatic.
@@ -58,13 +71,20 @@ New repository secret** for each:
 
 ## Test locally first
 
+Fastest: `bash setup.sh` does this for you. Manually:
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # fill in your values
-set -a && source .env && set +a
-python sync.py
+
+python test_local.py          # dry run: prints what WOULD sync, writes nothing
+python check_calendar.py      # verifies Google Calendar access (test event)
+python sync.py                # the real thing
 ```
+
+`test_local.py` hits only Gradescope, so it's safe to run repeatedly. Add
+`--include-inactive` to also list past-term courses (not synced by default).
 
 ## Adjusting the scraper
 
