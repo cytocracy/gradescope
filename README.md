@@ -86,6 +86,48 @@ python sync.py                # the real thing
 `test_local.py` hits only Gradescope, so it's safe to run repeatedly. Add
 `--include-inactive` to also list past-term courses (not synced by default).
 
+## Reliable scheduling with Cloud Scheduler (recommended)
+
+GitHub's built-in `schedule:` cron is unreliable for private/new repos — runs
+are frequently delayed for hours or dropped. If your syncs aren't happening on
+time, drive the workflow from **Google Cloud Scheduler** instead: it fires on
+time and POSTs to GitHub's API to run this same workflow. Free (3 jobs/month),
+runs in the cloud so your laptop can be closed.
+
+**First, a GitHub token** (both paths need it): create a fine-grained token at
+<https://github.com/settings/tokens?type=beta> → repository access = only
+`cytocracy/Gradescope` → Permissions → Repository → **Actions: Read and write**.
+Copy the `github_pat_…` value.
+
+### Option A — the wizard (needs the gcloud CLI)
+
+Install the SDK once (<https://cloud.google.com/sdk/docs/install>, or
+`brew install --cask google-cloud-cli`), `gcloud auth login`, then:
+
+```bash
+bash deploy_scheduler.sh
+```
+
+It verifies the token, enables the API, creates the job, and test-fires it.
+
+### Option B — Cloud Console, no install
+
+1. <https://console.cloud.google.com/cloudscheduler> → **Create job**
+   (enable the Cloud Scheduler API if prompted).
+2. Frequency `*/30 * * * *`, timezone UTC.
+3. Target type **HTTP**, URL:
+   `https://api.github.com/repos/cytocracy/Gradescope/actions/workflows/sync.yml/dispatches`
+4. HTTP method **POST**, Body: `{"ref":"main"}`
+5. Add these headers:
+   - `Accept: application/vnd.github+json`
+   - `X-GitHub-Api-Version: 2022-11-28`
+   - `Authorization: Bearer github_pat_…` (your token)
+6. Create → open the job → **Force run** to test. A run should appear under the
+   repo's **Actions** tab.
+
+Once Cloud Scheduler is the clock, you can leave the workflow's `schedule:`
+block (harmless) or delete it.
+
 ## Adjusting the scraper
 
 Gradescope has no public API, so the parser relies on the site's HTML.
