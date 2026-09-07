@@ -1,0 +1,190 @@
+"""Minimal Gradescope scraper: log in, list courses, list assignments.
+
+Gradescope has no public API, so this logs in as you and parses HTML.
+The CSS selectors below match gradescope.com as of 2026; if the site's
+markup changes, adjust the selectors in `get_courses` / `get_assignments`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import re
+
+import requests
+from bs4 import BeautifulSoup
+from dateutil import parser as dateparser
+
+BASE = "https://www.gradescope.com"
+
+
+@dataclasses.dataclass
+class Assignment:
+    gid: str  # stable Gradescope id, unique per (course, assignment)
+    name: str
+    course_name: str
+    due_at: dt.datetime | None
+    submitted: bool
+    url: str
+
+
+class GradescopeError(RuntimeError):
+    pass
+
+
+class GradescopeClient:
+    def __init__(self) -> None:
+        self.session = requests.Session()
+        self.session.headers.update(
+            {
+                "User-Agent": (
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0 Safari/537.36"
+                )
+            }
+        )
+
+    # -- auth ---------------------------------------------------------------
+    def login(self, email: str, password: str) -> None:
+        # Gradescope uses a Rails CSRF token that must be scraped from the
+        # login form before POSTing credentials.
+        resp = self.session.get(f"{BASE}/login")
+        resp.raise_for_status()
+        token = self._csrf_token(resp.text)
+
+        resp = self.session.post(
+            f"{BASE}/login",
+            data={
+                "utf8": "✓",
+                "authenticity_token": token,
+                "session[email]": email,
+                "session[password]": password,
+                "session[remember_me]": "1",
+                "commit": "Log In",
+                "session[remember_me_sso]": "0",
+            },
+            allow_redirects=True,
+        )
+        resp.raise_for_status()
+        # A successful login redirects to /account; the login page keeps
+        # showing the sign-in form.
+        if "/login" in resp.url or "session[email]" in resp.text:
+            raise GradescopeError(
+                "Login failed. Check GRADESCOPE_EMAIL / GRADESCOPE_PASSWORD, "
+                "and that the account uses email+password (not school SSO)."
+            )
+
+    @staticmethod
+    def _csrf_token(html: str) -> str:
+        soup = BeautifulSoup(html, "html.parser")
+        meta = soup.find("meta", attrs={"name": "csrf-token"})
+        if meta and meta.get("content"):
+            return meta["content"]
+        field = soup.find("input", attrs={"name": "authenticity_token"})
+        if field and field.get("value"):
+            return field["value"]
+        raise GradescopeError("Could not find CSRF token on login page.")
+
+    # -- scraping -----------------------------------------------------------
+    def get_courses(self) -> list[dict]:
+        """Return [{'id': '12345', 'name': 'CS 61A'}] for enrolled courses."""
+        resp = self.session.get(f"{BASE}/account")
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+
+        courses = []
+        seen = set()
+        for a in soup.select("a.courseBox"):
+            href = a.get("href", "")
+            m = re.search(r"/courses/(\d+)", href)
+            if not m:
+                continue
+            cid = m.group(1)
+            if cid in seen:
+                continue
+            seen.add(cid)
+            short = a.select_one(".courseBox--shortname")
+            name = (short.get_text(strip=True) if short else a.get_text(" ", strip=True))
+            courses.append({"id": cid, "name": name})
+        return courses
+
+    def get_assignments(self, course_id: str, course_name: str) -> list[Assignment]:
+        resp = self.session.get(f"{BASE}/courses/{course_id}")
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+
+        table = soup.select_one("#assignments-student-table") or soup.find("table")
+        if not table:
+            return []
+
+        out: list[Assignment] = []
+        for row in table.select("tbody tr"):
+            name_cell = row.find(["th", "td"])
+            if not name_cell:
+                continue
+            link = name_cell.find("a")
+            name = (link or name_cell).get_text(strip=True)
+            if not name:
+                continue
+
+            href = link.get("href", "") if link else ""
+            # Assignment id is stable; submission link may not exist yet, so
+            # fall back to a slug of course+name to keep the id deterministic.
+            m = re.search(r"/assignments/(\d+)", href)
+            if m:
+                gid = f"{course_id}-{m.group(1)}"
+            else:
+                slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+                gid = f"{course_id}-{slug}"
+            url = BASE + href if href.startswith("/") else (href or f"{BASE}/courses/{course_id}")
+
+            due_at = self._parse_due(row)
+            submitted = self._parse_submitted(row)
+
+            out.append(
+                Assignment(
+                    gid=gid,
+                    name=name,
+                    course_name=course_name,
+                    due_at=due_at,
+                    submitted=submitted,
+                    url=url,
+                )
+            )
+        return out
+
+    @staticmethod
+    def _parse_due(row) -> dt.datetime | None:
+        # Preferred: <time class="submissionTimeChart--dueDate" datetime="...">
+        el = row.select_one("time.submissionTimeChart--dueDate, .submissionTimeChart--dueDate")
+        candidates = []
+        if el:
+            candidates.append(el.get("datetime") or el.get_text(strip=True))
+        # Fallback: any <time datetime> that isn't the release date.
+        for t in row.select("time[datetime]"):
+            cls = " ".join(t.get("class", []))
+            if "releaseDate" in cls:
+                continue
+            candidates.append(t.get("datetime"))
+        for raw in candidates:
+            if not raw:
+                continue
+            try:
+                return dateparser.parse(raw)
+            except (ValueError, OverflowError):
+                continue
+        return None
+
+    @staticmethod
+    def _parse_submitted(row) -> bool:
+        status = row.select_one(".submissionStatus, .submissionStatus--text")
+        text = (status.get_text(" ", strip=True).lower() if status else row.get_text(" ", strip=True).lower())
+        if "no submission" in text or "not submitted" in text:
+            return False
+        if "submitted" in text:
+            return True
+        # A graded assignment shows a score like "18.0 / 20.0" -> submitted.
+        if row.select_one(".submissionStatus--score") or re.search(r"\d+(\.\d+)?\s*/\s*\d+", text):
+            return True
+        return False

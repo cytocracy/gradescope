@@ -1,0 +1,84 @@
+# Gradescope → Google Calendar sync
+
+Automatically mirrors your Gradescope assignments into a Google Calendar and
+keeps them in sync: deadlines move when Gradescope changes them, and each
+event's **title flips from `⬜ … (Due)` to `✅ … (Submitted)`** once you submit.
+
+Runs itself every 30 minutes on GitHub Actions — no browser tab required.
+
+## How it works
+
+1. `gradescope.py` logs in with your email + password and scrapes every
+   course → assignment (name, due date, submission status).
+2. `calendar_sync.py` upserts each assignment as a calendar event, tagged with
+   a private `gradescope_id`. It looks events up by that tag, so re-runs never
+   create duplicates — they update the same event in place.
+3. `.github/workflows/sync.yml` runs `sync.py` on a cron schedule.
+
+## One-time setup
+
+You do these once; after that it's fully automatic.
+
+### 1. Create a Google service account + calendar
+
+1. Go to <https://console.cloud.google.com/> → create (or pick) a project.
+2. **APIs & Services → Library → Google Calendar API → Enable.**
+3. **APIs & Services → Credentials → Create credentials → Service account.**
+   Give it a name, create it, then open it → **Keys → Add key → JSON**.
+   Download the JSON file. This is `GOOGLE_SERVICE_ACCOUNT_JSON`.
+4. In **Google Calendar** (calendar.google.com), create a new calendar,
+   e.g. "Gradescope".
+5. Open that calendar's **Settings → Share with specific people →** add the
+   service account's email (the `client_email` in the JSON), with permission
+   **"Make changes to events."**
+6. On the same settings page, copy the **Calendar ID** (looks like
+   `...@group.calendar.google.com`). This is `CALENDAR_ID`.
+
+> Why a service account? It writes to the shared calendar headlessly forever —
+> no OAuth pop-ups and no token to refresh in CI.
+
+### 2. Add GitHub secrets
+
+Push this repo to GitHub, then **Settings → Secrets and variables → Actions →
+New repository secret** for each:
+
+| Secret | Value |
+| --- | --- |
+| `GRADESCOPE_EMAIL` | your Gradescope login email |
+| `GRADESCOPE_PASSWORD` | your Gradescope password |
+| `CALENDAR_ID` | the calendar id from step 1.6 |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | paste the **entire** JSON key file contents |
+
+### 3. Turn it on
+
+- **Actions** tab → enable workflows → open **Sync Gradescope to Google
+  Calendar** → **Run workflow** to trigger the first run manually.
+- After that it runs every 30 minutes. If a run fails (e.g. Gradescope logs you
+  out), GitHub emails you and it retries next cycle.
+
+## Test locally first
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # fill in your values
+set -a && source .env && set +a
+python sync.py
+```
+
+## Adjusting the scraper
+
+Gradescope has no public API, so the parser relies on the site's HTML.
+If courses or assignments come back empty, the CSS selectors in
+`get_courses` / `get_assignments` (in `gradescope.py`) need a tweak — paste your
+assignments-page HTML and update the selectors there.
+
+## Notes / limits
+
+- **Email + password only.** School SSO (Shibboleth/Duo) logins won't work with
+  this scripted login.
+- Events are placed as a 30-minute block ending at the deadline, with popup
+  reminders 1 day and 1 hour before.
+- Assignments with no due date are skipped (nothing to schedule).
+- Deleting an assignment in Gradescope does **not** remove its calendar event
+  (kept intentionally simple); delete stale events by hand if needed.
