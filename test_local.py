@@ -55,6 +55,7 @@ def main() -> int:
     print("✓ Logged in.\n")
 
     exclude = os.environ.get("GRADESCOPE_EXCLUDE_COURSES", "CS 186").split(",")
+    exclude_asg = os.environ.get("GRADESCOPE_EXCLUDE_ASSIGNMENTS", "EE 213A").split(",")
     courses = gs.get_courses(include_inactive=include_inactive, exclude=exclude)
     if not courses:
         print("No courses found — the page markup may have changed.")
@@ -65,7 +66,7 @@ def main() -> int:
 
     total = due_count = done_count = nodate = 0
     for course in courses:
-        assignments = gs.get_assignments(course["id"], course["name"])
+        assignments = gs.get_assignments(course["id"], course["name"], exclude=exclude_asg)
         print(f"■ {course['name']}  ({len(assignments)} assignments)")
         for a in sorted(assignments, key=lambda x: (x.due_at is None, x.due_at or _far())):
             total += 1
