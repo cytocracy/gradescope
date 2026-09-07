@@ -86,47 +86,59 @@ python sync.py                # the real thing
 `test_local.py` hits only Gradescope, so it's safe to run repeatedly. Add
 `--include-inactive` to also list past-term courses (not synced by default).
 
-## Reliable scheduling with Cloud Scheduler (recommended)
+## Reliable scheduling (recommended)
 
 GitHub's built-in `schedule:` cron is unreliable for private/new repos — runs
-are frequently delayed for hours or dropped. If your syncs aren't happening on
-time, drive the workflow from **Google Cloud Scheduler** instead: it fires on
-time and POSTs to GitHub's API to run this same workflow. Free (3 jobs/month),
-runs in the cloud so your laptop can be closed.
+are frequently delayed for hours or dropped. The fix is to drive the workflow
+from a dependable external clock that POSTs to GitHub's API to run this same
+workflow every 30 minutes.
 
-**First, a GitHub token** (both paths need it): create a fine-grained token at
-<https://github.com/settings/tokens?type=beta> → repository access = only
+**First, a GitHub token** (every option needs it): create a fine-grained token
+at <https://github.com/settings/tokens?type=beta> → repository access = only
 `cytocracy/Gradescope` → Permissions → Repository → **Actions: Read and write**.
 Copy the `github_pat_…` value.
 
-### Option A — the wizard (needs the gcloud CLI)
+The request every clock makes is identical:
 
-Install the SDK once (<https://cloud.google.com/sdk/docs/install>, or
-`brew install --cask google-cloud-cli`), `gcloud auth login`, then:
+- **Method:** `POST`
+- **URL:** `https://api.github.com/repos/cytocracy/Gradescope/actions/workflows/sync.yml/dispatches`
+- **Body:** `{"ref":"main"}`
+- **Headers:**
+  - `Accept: application/vnd.github+json`
+  - `X-GitHub-Api-Version: 2022-11-28`
+  - `Authorization: Bearer github_pat_…`
 
-```bash
-bash deploy_scheduler.sh
-```
+A successful trigger returns HTTP `204`, and a run appears under the repo's
+**Actions** tab within seconds.
 
-It verifies the token, enables the API, creates the job, and test-fires it.
+### Option A — cron-job.org (free, no credit card) ✅ recommended
 
-### Option B — Cloud Console, no install
+1. Sign up at <https://cron-job.org> (email only) → **Create cronjob**.
+2. Set the URL above, schedule every 30 minutes.
+3. Under **Advanced / Request settings**, set method `POST`, the body, and the
+   three headers above.
+4. Save → **Test run** to confirm.
 
-1. <https://console.cloud.google.com/cloudscheduler> → **Create job**
-   (enable the Cloud Scheduler API if prompted).
-2. Frequency `*/30 * * * *`, timezone UTC.
-3. Target type **HTTP**, URL:
-   `https://api.github.com/repos/cytocracy/Gradescope/actions/workflows/sync.yml/dispatches`
-4. HTTP method **POST**, Body: `{"ref":"main"}`
-5. Add these headers:
-   - `Accept: application/vnd.github+json`
-   - `X-GitHub-Api-Version: 2022-11-28`
-   - `Authorization: Bearer github_pat_…` (your token)
-6. Create → open the job → **Force run** to test. A run should appear under the
-   repo's **Actions** tab.
+Note: the token is stored on cron-job.org. It's scoped to only trigger Actions
+on this one repo, so the blast radius is small.
 
-Once Cloud Scheduler is the clock, you can leave the workflow's `schedule:`
-block (harmless) or delete it.
+### Option B — Cloudflare Workers cron (free, no card, token stays in your account)
+
+More private (token lives as a Worker secret you control). Create a Worker with
+a `*/30 * * * *` cron trigger whose `scheduled()` handler `fetch()`es the URL
+above with the headers; store the token via `wrangler secret put GH_TOKEN`.
+
+### Option C — Google Cloud Scheduler (needs billing enabled — avoid if unwanted)
+
+Reliable, but Google requires a billing account (a card) on the project even
+though the tier is free. If that's fine, `bash deploy_scheduler.sh` sets it up.
+Otherwise use Option A.
+
+### Option D — your Mac (launchd)
+
+Free and simple, but only runs while the Mac is awake (no overnight/closed-lid
+syncs). Load a launchd plist that runs `python sync.py` in this repo every 30
+min with the `.env` from `setup.sh`.
 
 ## Adjusting the scraper
 
