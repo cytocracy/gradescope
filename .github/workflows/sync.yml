@@ -31,4 +31,6 @@ jobs:
           CALENDAR_ID: ${{ secrets.CALENDAR_ID }}
           # Comma-separated course names/ids to skip. Edit to taste.
           GRADESCOPE_EXCLUDE_COURSES: "CS 186"
+          # Comma-separated assignment-name substrings to skip (grad 213A variants).
+          GRADESCOPE_EXCLUDE_ASSIGNMENTS: "EE 213A"
         run: python sync.py

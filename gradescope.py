@@ -139,7 +139,20 @@ class GradescopeClient:
             courses.append({"id": cid, "name": name})
         return courses
 
-    def get_assignments(self, course_id: str, course_name: str) -> list[Assignment]:
+    def get_assignments(
+        self,
+        course_id: str,
+        course_name: str,
+        exclude: list[str] | None = None,
+    ) -> list[Assignment]:
+        """Scrape a course's assignments.
+
+        `exclude` is a list of case-insensitive substrings; any assignment
+        whose name contains one is dropped (e.g. 'EE 213A' to skip the grad
+        variants in a combined 113/213A course).
+        """
+        exclude_tokens = [e.strip().lower() for e in (exclude or []) if e.strip()]
+
         resp = self.session.get(f"{BASE}/courses/{course_id}")
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "html.parser")
@@ -177,6 +190,10 @@ class GradescopeClient:
             if not name:
                 name = name_cell.get_text(strip=True)
             if not name:
+                continue
+
+            low = name.lower()
+            if any(tok in low for tok in exclude_tokens):
                 continue
 
             if assignment_id:

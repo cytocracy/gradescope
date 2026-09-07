@@ -41,6 +41,9 @@ def main() -> int:
 
     # Comma-separated course names/ids to skip (default: CS 186).
     exclude = os.environ.get("GRADESCOPE_EXCLUDE_COURSES", "CS 186").split(",")
+    # Comma-separated assignment-name substrings to skip (default: EE 213A
+    # variants in the combined 113/213A course).
+    exclude_asg = os.environ.get("GRADESCOPE_EXCLUDE_ASSIGNMENTS", "EE 213A").split(",")
     courses = gs.get_courses(exclude=exclude)
     if not courses:
         print("No courses found. (Selectors may need updating for your account.)")
@@ -49,7 +52,7 @@ def main() -> int:
     stats = {"created": 0, "updated": 0, "skipped": 0}
     total = 0
     for course in courses:
-        assignments = gs.get_assignments(course["id"], course["name"])
+        assignments = gs.get_assignments(course["id"], course["name"], exclude=exclude_asg)
         for a in assignments:
             total += 1
             result = upsert(service, calendar_id, a)
