@@ -1,11 +1,10 @@
 name: Sync Gradescope to Google Calendar
 
 on:
-  # GitHub's scheduler is best-effort and congested on the hour, so run at
-  # odd offsets (:13 and :43) rather than */30 to reduce delays.
-  schedule:
-    - cron: "13,43 * * * *"   # ~every 30 min (UTC), off the busy minutes
-  workflow_dispatch: {}        # manual "Run workflow" button
+  # Triggered every 30 min by an external clock (cron-job.org) via the GitHub
+  # API, plus the manual "Run workflow" button. GitHub's own schedule: cron was
+  # removed because it's unreliable for private repos — see README.
+  workflow_dispatch: {}
 
 concurrency:
   group: gradescope-sync
