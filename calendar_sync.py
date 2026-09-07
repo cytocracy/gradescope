@@ -38,9 +38,12 @@ def _title(a: Assignment) -> str:
 def _event_body(a: Assignment) -> dict:
     end = a.due_at
     start = end - dt.timedelta(minutes=30)
+    desc = f"Gradescope assignment.\n{a.url}"
+    if a.late_due_at:
+        desc += f"\n\nLate due date: {a.late_due_at.strftime('%b %d at %I:%M %p')}"
     return {
         "summary": _title(a),
-        "description": f"Gradescope assignment.\n{a.url}",
+        "description": desc,
         "start": {"dateTime": start.isoformat()},
         "end": {"dateTime": end.isoformat()},
         "colorId": COLOR_DONE if a.submitted else COLOR_TODO,

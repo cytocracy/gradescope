@@ -26,6 +26,7 @@ class Assignment:
     due_at: dt.datetime | None
     submitted: bool
     url: str
+    late_due_at: dt.datetime | None = None
 
 
 class GradescopeError(RuntimeError):
@@ -87,15 +88,29 @@ class GradescopeClient:
         raise GradescopeError("Could not find CSRF token on login page.")
 
     # -- scraping -----------------------------------------------------------
-    def get_courses(self) -> list[dict]:
-        """Return [{'id': '12345', 'name': 'CS 61A'}] for enrolled courses."""
+    def get_courses(self, include_inactive: bool = False) -> list[dict]:
+        """Return [{'id': '12345', 'name': 'CS 61A'}] for enrolled courses.
+
+        By default only *active* terms are returned. Gradescope buries older
+        courses in a `.courseList--inactiveCourses` block; syncing those would
+        dump dozens of finished assignments onto the calendar.
+        """
         resp = self.session.get(f"{BASE}/account")
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "html.parser")
 
+        # Course boxes inside the inactive block are past terms — skip them.
+        inactive_ids: set[int] = set()
+        if not include_inactive:
+            block = soup.select_one(".courseList--inactiveCourses")
+            if block:
+                inactive_ids = {id(a) for a in block.select("a.courseBox")}
+
         courses = []
         seen = set()
         for a in soup.select("a.courseBox"):
+            if id(a) in inactive_ids:
+                continue
             href = a.get("href", "")
             m = re.search(r"/courses/(\d+)", href)
             if not m:
@@ -120,27 +135,43 @@ class GradescopeClient:
 
         out: list[Assignment] = []
         for row in table.select("tbody tr"):
-            name_cell = row.find(["th", "td"])
+            name_cell = row.select_one("th.table--primaryLink") or row.find(["th", "td"])
             if not name_cell:
                 continue
+
+            # Submitted assignments are <a> links to the submission; not-yet-
+            # submitted ones are <button class="js-submitAssignment"> carrying
+            # the assignment id + title in data- attributes.
             link = name_cell.find("a")
-            name = (link or name_cell).get_text(strip=True)
+            button = name_cell.find("button")
+
+            assignment_id = None
+            url = f"{BASE}/courses/{course_id}"
+            if link and link.get("href"):
+                url = BASE + link["href"] if link["href"].startswith("/") else link["href"]
+                m = re.search(r"/assignments/(\d+)", link["href"])
+                if m:
+                    assignment_id = m.group(1)
+            if assignment_id is None and button and button.get("data-assignment-id"):
+                assignment_id = button["data-assignment-id"]
+                url = f"{BASE}/courses/{course_id}/assignments/{assignment_id}"
+
+            name = ""
+            if button and button.get("data-assignment-title"):
+                name = button["data-assignment-title"].strip()
+            if not name:
+                name = name_cell.get_text(strip=True)
             if not name:
                 continue
 
-            href = link.get("href", "") if link else ""
-            # Assignment id is stable; submission link may not exist yet, so
-            # fall back to a slug of course+name to keep the id deterministic.
-            m = re.search(r"/assignments/(\d+)", href)
-            if m:
-                gid = f"{course_id}-{m.group(1)}"
+            if assignment_id:
+                gid = f"{course_id}-{assignment_id}"
             else:
+                # No id (rare): deterministic slug so re-runs stay stable.
                 slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
                 gid = f"{course_id}-{slug}"
-            url = BASE + href if href.startswith("/") else (href or f"{BASE}/courses/{course_id}")
 
-            due_at = self._parse_due(row)
-            submitted = self._parse_submitted(row)
+            due_at, late_due_at = self._parse_due(row)
 
             out.append(
                 Assignment(
@@ -148,33 +179,31 @@ class GradescopeClient:
                     name=name,
                     course_name=course_name,
                     due_at=due_at,
-                    submitted=submitted,
+                    submitted=self._parse_submitted(row),
                     url=url,
+                    late_due_at=late_due_at,
                 )
             )
         return out
 
     @staticmethod
-    def _parse_due(row) -> dt.datetime | None:
-        # Preferred: <time class="submissionTimeChart--dueDate" datetime="...">
-        el = row.select_one("time.submissionTimeChart--dueDate, .submissionTimeChart--dueDate")
-        candidates = []
-        if el:
-            candidates.append(el.get("datetime") or el.get_text(strip=True))
-        # Fallback: any <time datetime> that isn't the release date.
-        for t in row.select("time[datetime]"):
-            cls = " ".join(t.get("class", []))
-            if "releaseDate" in cls:
-                continue
-            candidates.append(t.get("datetime"))
-        for raw in candidates:
+    def _parse_due(row) -> tuple[dt.datetime | None, dt.datetime | None]:
+        """Return (regular_due, late_due). A row has up to two dueDate <time>
+        elements: the normal deadline first, then an optional 'Late Due Date'."""
+        parsed: list[dt.datetime] = []
+        for t in row.select("time.submissionTimeChart--dueDate"):
+            raw = t.get("datetime") or t.get_text(strip=True)
             if not raw:
                 continue
             try:
-                return dateparser.parse(raw)
+                parsed.append(dateparser.parse(raw))
             except (ValueError, OverflowError):
                 continue
-        return None
+        if not parsed:
+            return None, None
+        if len(parsed) == 1:
+            return parsed[0], None
+        return parsed[0], parsed[1]
 
     @staticmethod
     def _parse_submitted(row) -> bool:
