@@ -18,7 +18,7 @@ Runs itself every 30 minutes on GitHub Actions — no browser tab required.
 
 ## Set it up (no coding needed)
 
-Open the **[setup page](https://cytocracy.github.io/Gradescope/)** and follow
+Open the **[setup page](https://theoparker.dev/gradescope/)** and follow
 the six steps. It makes your own copy of this repo, saves your logins as
 encrypted GitHub secrets, tests them, lets you tick which courses to sync, and
 turns on the 30-minute schedule. It runs entirely in your browser and talks only
