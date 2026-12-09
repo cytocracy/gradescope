@@ -30,11 +30,12 @@
   .courses label { font-weight:400; display:flex; gap:8px; align-items:center; margin:6px 0; }
   .note { font-size:14px; color:var(--muted); }
 </style>
+<script data-goatcounter="https://theoparker.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
 <main>
   <h1>Gradescope → Google Calendar</h1>
-  <p class="lede">Puts every Gradescope deadline on your Google Calendar and marks it ✅ when you submit. Setup takes about 15 minutes, and then it runs on its own every 30 minutes. Everything on this page stays in your browser: it talks only to GitHub and cron-job.org, using the keys you paste.</p>
+  <p class="lede">Puts every Gradescope deadline on your Google Calendar and marks it ✅ when you submit. Setup takes about 15 minutes, and then it runs on its own every 30 minutes. Everything you type stays in your browser: it talks only to GitHub and cron-job.org, using the keys you paste. The page also counts visits and finished setups anonymously (no cookies, nothing you type).</p>
 
   <section id="s1">
     <h2><span class="num">1</span> Make your own copy</h2>
@@ -352,6 +353,7 @@ $("schedule").onclick = async () => {
     if (run.conclusion === "success") {
       say("schedule-status", "🎉 All done! Your assignments are on your calendar, and it updates every 30 minutes. You can close this page.", "ok");
       $("s6").classList.add("done");
+      window.goatcounter?.count?.({ path: "setup-complete", title: "Setup completed", event: true });
     } else {
       say("schedule-status", `✗ The first sync failed. Details: ${run.html_url}`, "bad");
     }
