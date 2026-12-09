@@ -86,7 +86,8 @@
         <input id="sa-file" type="file" accept=".json,application/json" aria-label="Service account key file">
         <div class="status" id="sa-status" role="status"></div></li>
       <li><a href="https://calendar.google.com/calendar/r/settings/createcalendar" target="_blank" rel="noopener">Create a calendar</a> named "Gradescope".</li>
-      <li>In its settings, share it with <code id="sa-email">the service account</code><button class="secondary" id="copy-email" type="button">Copy</button> and allow <b>Make changes to events</b>.</li>
+      <li>In the calendar's settings, under <b>Share with specific people</b>, add the service account's email and allow <b>Make changes to events</b>.
+        <div class="muted" id="sa-email-row">Upload the key file above to see the email.</div></li>
       <li>Copy the <b>Calendar ID</b> from <b>Integrate calendar</b>.</li>
     </ol>
     <label for="cal-id">Calendar ID</label>
@@ -207,13 +208,20 @@ $("sa-file").onchange = async () => {
     const info = JSON.parse(await file.text());
     if (info.type !== "service_account" || !info.client_email || !info.private_key) throw new Error();
     saJson = JSON.stringify(info);
-    $("sa-email").textContent = info.client_email;
+    showEmail(info.client_email);
     say("sa-status", "✓ Key loaded.", "ok");
   } catch {
     say("sa-status", "✗ Not a service account key file.", "bad");
   }
 };
-$("copy-email").onclick = () => saJson && navigator.clipboard.writeText($("sa-email").textContent);
+function showEmail(email) {
+  const code = document.createElement("code");
+  code.textContent = email;
+  const btn = document.createElement("button");
+  btn.className = "secondary"; btn.type = "button"; btn.textContent = "Copy";
+  btn.onclick = async () => { await navigator.clipboard.writeText(email); btn.textContent = "Copied"; };
+  $("sa-email-row").replaceChildren(code, btn);
+}
 
 // ---- step 4: save secrets + run the check workflow ------------------------
 async function setSecrets(secrets) {
