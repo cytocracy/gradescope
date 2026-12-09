@@ -43,6 +43,9 @@ python check_calendar.py      # verifies Google Calendar access (test event)
 python sync.py                # the real thing
 ```
 
+To see public copies of this repo, [search GitHub](https://github.com/search?q=%22cytocracy%2Fgradescope%22+path%3Adocs%2Findex.html&type=code).
+Setup visits and completions are counted anonymously with GoatCounter.
+
 The setup page is `docs/index.html`, a single static file served by GitHub
 Pages. If you fork the project, change `TEMPLATE` at the top of its script.
 
