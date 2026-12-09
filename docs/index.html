@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gradescope → Google Calendar: setup</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5b6475; --line:#dde1e8; --bg:#f6f7f9; --accent:#2457d6; --ok:#1d7a46; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:22px 24px; margin-bottom:16px; }
+  section h2 { font-size:18px; margin:0 0 10px; display:flex; gap:10px; align-items:center; }
+  .num { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; flex:none; }
+  section.done .num { background: var(--ok); }
+  ol, ul { padding-left: 22px; margin: 8px 0; }
+  li { margin: 4px 0; }
+  label { display:block; font-weight:600; margin:14px 0 4px; }
+  .hint { font-weight:400; color:var(--muted); font-size:14px; }
+  input[type=text], input[type=password], input[type=email] { width:100%; padding:9px 11px; font:inherit; border:1px solid var(--line); border-radius:8px; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #9db8ff; outline-offset: 1px; }
+  button, .btn { display:inline-block; margin-top:16px; padding:10px 16px; font:inherit; font-weight:600; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; text-decoration:none; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.secondary { background:#e9edf5; color:var(--ink); margin-left:6px; }
+  code { background:#eef1f6; padding:1px 5px; border-radius:4px; font-size:14px; overflow-wrap:anywhere; }
+  .status { margin-top:12px; font-size:15px; white-space:pre-wrap; }
+  .status.ok { color:var(--ok); } .status.bad { color:var(--bad); }
+  .courses label { font-weight:400; display:flex; gap:8px; align-items:center; margin:6px 0; }
+  .note { font-size:14px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gradescope → Google Calendar</h1>
+  <p class="lede">Puts every Gradescope deadline on your Google Calendar and marks it ✅ when you submit. Setup takes about 15 minutes, and then it runs on its own every 30 minutes. Everything on this page stays in your browser: it talks only to GitHub and cron-job.org, using the keys you paste.</p>
+
+  <section id="s1">
+    <h2><span class="num">1</span> Make your own copy</h2>
+    <ol>
+      <li>Create a free <a href="https://github.com/signup" target="_blank" rel="noopener">GitHub account</a> if you don't have one.</li>
+      <li><a id="template-link" href="#" target="_blank" rel="noopener">Click here to make your copy</a>. Keep the name, choose <b>Public</b>, and click <b>Create repository</b>.
+        <div class="note">Public is free and unlimited. Your passwords stay secret either way; only the code and run logs are visible.</div></li>
+    </ol>
+  </section>
+
+  <section id="s2">
+    <h2><span class="num">2</span> Give this page access to your copy</h2>
+    <ol>
+      <li><a id="token-link" href="#" target="_blank" rel="noopener">Click here to create an access key</a>. The permissions are already filled in.</li>
+      <li>Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick your copy.</li>
+      <li>Click <b>Generate token</b> and copy it.</li>
+    </ol>
+    <label for="gh-token">Access key <span class="hint">(starts with github_pat_)</span></label>
+    <input id="gh-token" type="password" autocomplete="off">
+    <label for="gh-repo">Your copy's name</label>
+    <input id="gh-repo" type="text" value="Gradescope">
+    <button id="connect">Connect</button>
+    <div class="status" id="connect-status" role="status"></div>
+  </section>
+
+  <section id="s3">
+    <h2><span class="num">3</span> Make a calendar the sync can write to</h2>
+    <p class="note">Google needs a "service account", a robot user that adds events for you. This is the longest step, but you only do it once.</p>
+    <ol>
+      <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> and create a project (any name). No billing is needed.</li>
+      <li><a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Turn on the Google Calendar API</a>: click <b>Enable</b>.</li>
+      <li><a href="https://console.cloud.google.com/iam-admin/serviceaccounts/create" target="_blank" rel="noopener">Create a service account</a>: type any name, click <b>Done</b>.</li>
+      <li>Click the new account → <b>Keys</b> → <b>Add key</b> → <b>Create new key</b> → <b>JSON</b>. A file downloads. Choose it here:
+        <label for="sa-file" class="hint">Service account key file (.json)</label>
+        <input id="sa-file" type="file" accept=".json,application/json">
+        <div class="status" id="sa-status" role="status"></div></li>
+      <li>In <a href="https://calendar.google.com/calendar/r/settings/createcalendar" target="_blank" rel="noopener">Google Calendar, create a new calendar</a> called "Gradescope".</li>
+      <li>Open that calendar's settings. Under <b>Share with specific people</b>, add <code id="sa-email">(choose the key file first)</code> <button class="secondary" id="copy-email" type="button">Copy</button> and set it to <b>Make changes to events</b>.</li>
+      <li>On the same settings page, scroll to <b>Integrate calendar</b> and copy the <b>Calendar ID</b>.</li>
+    </ol>
+    <label for="cal-id">Calendar ID <span class="hint">(ends in @group.calendar.google.com)</span></label>
+    <input id="cal-id" type="text" autocomplete="off">
+  </section>
+
+  <section id="s4">
+    <h2><span class="num">4</span> Your Gradescope login</h2>
+    <p class="note">Your Gradescope account needs a password. If you sign in through your school, first set one using <a href="https://www.gradescope.com/reset_password" target="_blank" rel="noopener">Forgot password</a>.</p>
+    <label for="gs-email">Gradescope email</label>
+    <input id="gs-email" type="email" autocomplete="off">
+    <label for="gs-password">Gradescope password</label>
+    <input id="gs-password" type="password" autocomplete="off">
+    <button id="save-test">Save and test</button>
+    <div class="status" id="test-status" role="status"></div>
+  </section>
+
+  <section id="s5">
+    <h2><span class="num">5</span> Choose your courses</h2>
+    <p class="note">Appears after a successful test. Untick courses you don't want on your calendar.</p>
+    <div class="courses" id="courses"></div>
+    <label for="asg-exclude">Skip assignments whose name contains <span class="hint">(optional, comma-separated)</span></label>
+    <input id="asg-exclude" type="text" placeholder="e.g. Optional, Extra credit">
+    <button id="save-courses" disabled>Save courses</button>
+    <div class="status" id="courses-status" role="status"></div>
+  </section>
+
+  <section id="s6">
+    <h2><span class="num">6</span> Turn on the 30-minute schedule</h2>
+    <ol>
+      <li>Create a free account at <a href="https://console.cron-job.org/signup" target="_blank" rel="noopener">cron-job.org</a>. Only an email is needed.</li>
+      <li>In its <a href="https://console.cron-job.org/settings" target="_blank" rel="noopener">Settings</a>, under <b>API Keys</b>, click <b>Create API key</b> and copy it.</li>
+    </ol>
+    <label for="cron-key">cron-job.org API key</label>
+    <input id="cron-key" type="password" autocomplete="off">
+    <button id="schedule">Turn on schedule and sync now</button>
+    <div class="status" id="schedule-status" role="status"></div>
+    <p class="note">cron-job.org keeps your GitHub access key so it can start the sync. That key only works on your copy.</p>
+  </section>
+</main>
+
+<script type="module">
+// The template this page sets up copies of. Change if you fork the project.
+const TEMPLATE = "cytocracy/Gradescope";
+const API = "https://api.github.com";
+const $ = (id) => document.getElementById(id);
+
+$("template-link").href = `https://github.com/${TEMPLATE}/generate`;
+$("token-link").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({
+  name: "Gradescope calendar sync",
+  description: "Lets the setup page and cron-job.org configure and run the sync.",
+  expires_in: "none",
+  actions: "write", secrets: "write", actions_variables: "write", checks: "read", metadata: "read",
+});
+
+let repo = null;      // "owner/name"
+let branch = "main";
+let saJson = null;
+
+function say(id, text, kind = "") {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "status " + kind;
+}
+
+async function gh(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      Authorization: `Bearer ${$("gh-token").value.trim()}`,
+      ...(opts.body ? { "Content-Type": "application/json" } : {}),
+    },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const err = new Error(`GitHub said ${res.status}: ${body.message || res.statusText}`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+function needRepo() {
+  if (!repo) throw new Error("Finish step 2 (Connect) first.");
+}
+
+// ---- step 2: connect -------------------------------------------------------
+$("connect").onclick = async () => {
+  say("connect-status", "Checking…");
+  try {
+    const user = await gh("/user");
+    const name = $("gh-repo").value.trim();
+    const r = await gh(`/repos/${user.login}/${name}`);
+    repo = r.full_name;
+    branch = r.default_branch;
+    await gh(`/repos/${repo}/actions/secrets/public-key`); // proves the key has the permissions we need
+    say("connect-status", `✓ Connected to ${repo}.`, "ok");
+    $("s1").classList.add("done"); $("s2").classList.add("done");
+  } catch (e) {
+    repo = null;
+    say("connect-status", e.status === 404
+      ? "✗ Couldn't find that copy with this key. Check the name, and that you picked the copy under Repository access."
+      : e.status === 401 ? "✗ That access key isn't valid. Copy it again." : "✗ " + e.message, "bad");
+  }
+};
+
+// ---- step 3: service account file ----------------------------------------
+$("sa-file").onchange = async () => {
+  const file = $("sa-file").files[0];
+  saJson = null;
+  try {
+    const info = JSON.parse(await file.text());
+    if (info.type !== "service_account" || !info.client_email || !info.private_key) throw new Error();
+    saJson = JSON.stringify(info);
+    $("sa-email").textContent = info.client_email;
+    say("sa-status", "✓ Key file looks right.", "ok");
+  } catch {
+    say("sa-status", "✗ That isn't a service account key. It should be the .json file from Keys → Add key → JSON.", "bad");
+  }
+};
+$("copy-email").onclick = () => saJson && navigator.clipboard.writeText($("sa-email").textContent);
+
+// ---- step 4: save secrets + run the check workflow ------------------------
+async function setSecrets(secrets) {
+  const { default: sodium } = await import("https://cdn.jsdelivr.net/npm/libsodium-wrappers@0.7.15/+esm");
+  await sodium.ready;
+  const key = await gh(`/repos/${repo}/actions/secrets/public-key`);
+  const pk = sodium.from_base64(key.key, sodium.base64_variants.ORIGINAL);
+  for (const [name, value] of Object.entries(secrets)) {
+    const sealed = sodium.crypto_box_seal(sodium.from_string(value), pk);
+    await gh(`/repos/${repo}/actions/secrets/${name}`, {
+      method: "PUT",
+      body: JSON.stringify({ encrypted_value: sodium.to_base64(sealed, sodium.base64_variants.ORIGINAL), key_id: key.key_id }),
+    });
+  }
+}
+
+async function setVariable(name, value) {
+  try {
+    await gh(`/repos/${repo}/actions/variables/${name}`, { method: "PATCH", body: JSON.stringify({ name, value }) });
+  } catch (e) {
+    if (e.status !== 404) throw e;
+    await gh(`/repos/${repo}/actions/variables`, { method: "POST", body: JSON.stringify({ name, value }) });
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Start a workflow and wait for that run to finish. Returns the finished run.
+async function runWorkflow(file, onTick) {
+  const started = Date.now() - 10_000; // allow for clock skew
+  await gh(`/repos/${repo}/actions/workflows/${file}/dispatches`, { method: "POST", body: JSON.stringify({ ref: branch }) });
+  for (let i = 0; i < 100; i++) {
+    await sleep(5000);
+    const { workflow_runs } = await gh(`/repos/${repo}/actions/workflows/${file}/runs?event=workflow_dispatch&per_page=5`);
+    const run = workflow_runs.find((r) => Date.parse(r.created_at) >= started);
+    onTick(run);
+    if (run && run.status === "completed") return run;
+  }
+  throw new Error("The test run took too long. Open the Actions tab on your copy to see what happened.");
+}
+
+async function checkResult(run) {
+  const { jobs } = await gh(`/repos/${repo}/actions/runs/${run.id}/jobs`);
+  for (const job of jobs) {
+    const notes = await gh(`/repos/${repo}/check-runs/${job.id}/annotations`);
+    const note = notes.find((a) => a.title === "gradescope-check");
+    if (note) return JSON.parse(note.message);
+  }
+  return null;
+}
+
+$("save-test").onclick = async () => {
+  const btn = $("save-test");
+  btn.disabled = true;
+  try {
+    needRepo();
+    const fields = { GRADESCOPE_EMAIL: $("gs-email").value.trim(), GRADESCOPE_PASSWORD: $("gs-password").value,
+                     CALENDAR_ID: $("cal-id").value.trim(), GOOGLE_SERVICE_ACCOUNT_JSON: saJson };
+    if (!saJson) throw new Error("Choose your service account key file in step 3.");
+    if (!fields.CALENDAR_ID) throw new Error("Paste your Calendar ID in step 3.");
+    if (!fields.GRADESCOPE_EMAIL || !fields.GRADESCOPE_PASSWORD) throw new Error("Enter your Gradescope email and password.");
+
+    say("test-status", "Saving securely to your copy…");
+    await setSecrets(fields);
+    say("test-status", "Saved. Starting a test run on GitHub (usually 30–60 seconds)…");
+    const run = await runWorkflow("check.yml", (r) =>
+      say("test-status", `Test run ${r ? r.status.replace("_", " ") : "starting"}… (usually 30–60 seconds)`));
+    const result = await checkResult(run);
+    if (!result) throw new Error(`The test run failed before it could check anything. Details: ${run.html_url}`);
+
+    const lines = [];
+    let ok = true;
+    if (result.gradescope_error) { ok = false; lines.push(`✗ Gradescope: ${result.gradescope_error}`); }
+    else lines.push(`✓ Gradescope: logged in, found ${result.courses.length} current course(s).`);
+    if (result.calendar_error) {
+      ok = false;
+      lines.push(`✗ Google Calendar: ${result.calendar_error}`,
+        "  Usually this means the calendar isn't shared with the service account (step 3.6), or the Calendar ID is wrong.");
+    } else lines.push("✓ Google Calendar: added and removed a test event.");
+    say("test-status", lines.join("\n"), ok ? "ok" : "bad");
+    if (!result.gradescope_error) showCourses(result.courses);
+    if (ok) { $("s3").classList.add("done"); $("s4").classList.add("done"); }
+  } catch (e) {
+    say("test-status", "✗ " + e.message, "bad");
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// ---- step 5: exclusions ----------------------------------------------------
+function showCourses(courses) {
+  const box = $("courses");
+  box.replaceChildren(...courses.map((c) => {
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = true; cb.value = c.id;
+    label.append(cb, " " + c.name);
+    return label;
+  }));
+  if (!courses.length) box.textContent = "No current courses found on your Gradescope account.";
+  $("save-courses").disabled = false;
+}
+
+$("save-courses").onclick = async () => {
+  try {
+    needRepo();
+    const skipped = [...$("courses").querySelectorAll("input:not(:checked)")].map((cb) => cb.value);
+    await setVariable("GRADESCOPE_EXCLUDE_COURSES", skipped.join(","));
+    await setVariable("GRADESCOPE_EXCLUDE_ASSIGNMENTS", $("asg-exclude").value.trim());
+    say("courses-status", `✓ Saved. Skipping ${skipped.length} course(s). You can come back and change this any time.`, "ok");
+    $("s5").classList.add("done");
+  } catch (e) {
+    say("courses-status", "✗ " + e.message, "bad");
+  }
+};
+
+// ---- step 6: cron-job.org schedule + first sync ---------------------------
+async function cron(path, opts = {}) {
+  const res = await fetch("https://api.cron-job.org" + path, {
+    ...opts,
+    headers: { Authorization: `Bearer ${$("cron-key").value.trim()}`, "Content-Type": "application/json" },
+  });
+  if (!res.ok) throw new Error(res.status === 401 ? "That cron-job.org API key isn't valid. Copy it again."
+    : res.status === 403 ? "cron-job.org refused the key. In its Settings, remove any IP restriction on the API key."
+    : `cron-job.org said ${res.status}.`);
+  return res.json();
+}
+
+$("schedule").onclick = async () => {
+  const btn = $("schedule");
+  btn.disabled = true;
+  try {
+    needRepo();
+    const url = `${API}/repos/${repo}/actions/workflows/sync.yml/dispatches`;
+    const job = {
+      url, enabled: true, title: "Gradescope → Calendar sync", saveResponses: false,
+      requestMethod: 1, // POST
+      schedule: { timezone: "UTC", expiresAt: 0, hours: [-1], mdays: [-1], months: [-1], wdays: [-1], minutes: [0, 30] },
+      extendedData: {
+        headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+                   Authorization: `Bearer ${$("gh-token").value.trim()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ref: branch }),
+      },
+    };
+    say("schedule-status", "Setting up the schedule…");
+    const { jobs } = await cron("/jobs");
+    const existing = jobs.find((j) => j.url === url);
+    if (existing) await cron(`/jobs/${existing.jobId}`, { method: "PATCH", body: JSON.stringify({ job }) });
+    else await cron("/jobs", { method: "PUT", body: JSON.stringify({ job }) });
+
+    say("schedule-status", "✓ Schedule on. Running your first sync now…", "ok");
+    const run = await runWorkflow("sync.yml", (r) =>
+      say("schedule-status", `✓ Schedule on. First sync ${r ? r.status.replace("_", " ") : "starting"}…`, "ok"));
+    if (run.conclusion === "success") {
+      say("schedule-status", "🎉 All done! Your assignments are on your calendar, and it updates every 30 minutes. You can close this page.", "ok");
+      $("s6").classList.add("done");
+    } else {
+      say("schedule-status", `✗ The first sync failed. Details: ${run.html_url}`, "bad");
+    }
+  } catch (e) {
+    say("schedule-status", "✗ " + e.message, "bad");
+  } finally {
+    btn.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
